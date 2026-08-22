@@ -3,6 +3,7 @@ package com.yellowtrack.platform.feature.display
 import app.cash.turbine.test
 import com.yellowtrack.platform.core.data.auth.AuthApi
 import com.yellowtrack.platform.core.data.auth.AuthRepository
+import com.yellowtrack.platform.core.data.auth.SessionState
 import com.yellowtrack.platform.core.data.auth.SessionStore
 import com.yellowtrack.platform.core.data.auth.StoredSession
 import com.yellowtrack.platform.core.data.event.EventsApi
@@ -28,6 +29,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -693,6 +695,98 @@ class DisplayViewModelTest {
             }
         }
 
+    // -- Giving the device back ----------------------------------------------------------------
+
+    /**
+     * Asking does not do it.
+     *
+     * The button is on a tablet propped on a table, and the password needed to undo a stray
+     * tap is very often in somebody's head across the room. So the tap opens a question and
+     * nothing else — the session is untouched until the second one.
+     */
+    @Test
+    fun `asking to sign out does not sign out`() =
+        runTest {
+            val auth = FakeAuthApi(password = "the studio's password")
+            val repository = signedIn(auth)
+            val viewModel = DisplayViewModel(api = FakeEventsApi(events = emptyList()), auth = repository)
+            advanceUntilIdle()
+
+            viewModel.askToSignOut()
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.value.signOutRequested, "nothing was asked")
+            assertIs<SessionState.SignedIn>(repository.session.value, "asking signed the device out")
+        }
+
+    @Test
+    fun `confirming signs the device out and gives the token back`() =
+        runTest {
+            val auth = FakeAuthApi(password = "the studio's password")
+            val repository = signedIn(auth)
+            val viewModel = DisplayViewModel(api = FakeEventsApi(events = emptyList()), auth = repository)
+            advanceUntilIdle()
+
+            viewModel.askToSignOut()
+            viewModel.confirmSignOut()
+            advanceUntilIdle()
+
+            assertEquals(SessionState.SignedOut, repository.session.value, "the device is still signed in")
+            // Not merely forgotten locally. A tablet left in a venue holds a token that is
+            // still good until it expires unless the server is told to stop honouring it.
+            assertEquals(listOf("a-token"), auth.signedOutTokens, "the server was not told")
+            assertFalse(viewModel.uiState.value.signOutRequested, "the question is still open")
+        }
+
+    @Test
+    fun `cancelling leaves the device signed in`() =
+        runTest {
+            val auth = FakeAuthApi(password = "the studio's password")
+            val repository = signedIn(auth)
+            val viewModel = DisplayViewModel(api = FakeEventsApi(events = emptyList()), auth = repository)
+            advanceUntilIdle()
+
+            viewModel.askToSignOut()
+            viewModel.cancelSignOut()
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.signOutRequested, "the question stayed open")
+            assertIs<SessionState.SignedIn>(repository.session.value, "cancelling signed the device out")
+            assertEquals(emptyList(), auth.signedOutTokens, "the token was given back anyway")
+        }
+
+    /**
+     * A code on the table cannot be signed out from under.
+     *
+     * The button is not drawn on that screen, so nobody meets this. It is here because the
+     * property being defended is not "the button is elsewhere" but "the code does not come
+     * down without the password" — and a sign-out reaches exactly the outcome the password
+     * exists to prevent, by a different route. A later layout that put a sign-out somewhere
+     * convenient would otherwise reopen the lock without touching it.
+     *
+     * Both halves are asserted. Guarding only the question would leave the action itself
+     * reachable by whatever called it.
+     */
+    @Test
+    fun `a device showing a code cannot be signed out`() =
+        runTest {
+            val auth = FakeAuthApi(password = "the studio's password")
+            val repository = signedIn(auth)
+            val api = FakeEventsApi(events = listOf(summary("open-1", "Harbour Awards", signUpOpen = true)))
+            val viewModel = DisplayViewModel(api = api, auth = repository)
+            advanceUntilIdle()
+            viewModel.show("open-1")
+            advanceUntilIdle()
+
+            viewModel.askToSignOut()
+            viewModel.confirmSignOut()
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.signOutRequested, "the sign was asked to sign out")
+            assertIs<SessionState.SignedIn>(repository.session.value, "a live code was signed out from under")
+            assertNotNull(viewModel.content().showing, "the code left the table")
+        }
+
     // -- Plumbing -----------------------------------------------------------------------------
 
     private fun DisplayViewModel.content(): DisplayContent =
@@ -701,13 +795,17 @@ class DisplayViewModelTest {
     private suspend fun viewModel(
         api: FakeEventsApi,
         auth: FakeAuthApi = FakeAuthApi(password = "the studio's password"),
-    ): DisplayViewModel {
-        val repository = AuthRepository(store = FakeSessionStore(storedSession()), api = auth)
-        // Puts the repository in SignedIn, which is the only state this screen ever runs in.
-        repository.restore(now = 0L)
+    ): DisplayViewModel = DisplayViewModel(api = api, auth = signedIn(auth))
 
-        return DisplayViewModel(api = api, auth = repository)
-    }
+    /**
+     * A repository already in [SessionState.SignedIn], which is the only state this screen
+     * ever runs in.
+     *
+     * Handed back separately by the sign-out tests, because what they assert is what happened
+     * to the *session* — and the view model deliberately reports nothing about that.
+     */
+    private suspend fun signedIn(auth: FakeAuthApi): AuthRepository =
+        AuthRepository(store = FakeSessionStore(storedSession()), api = auth).also { it.restore(now = 0L) }
 
     private fun storedSession() =
         StoredSession(
@@ -781,7 +879,12 @@ class DisplayViewModelTest {
             newPassword: String,
         ) = throw UnsupportedOperationException()
 
-        override suspend fun signOut(token: String) = throw UnsupportedOperationException()
+        /** Recorded rather than refused: signing the device out is a thing under test now. */
+        var signedOutTokens = mutableListOf<String>()
+
+        override suspend fun signOut(token: String) {
+            signedOutTokens += token
+        }
 
         override suspend fun restoreAccount(
             email: String,

@@ -19,6 +19,15 @@ internal data class DisplayUiState(
      * that blanks itself over one failed request has stopped doing its job.
      */
     val problem: String? = null,
+    /**
+     * Set while the studio is being asked whether they meant it.
+     *
+     * At the top level rather than inside the content, because the screen this is reached from
+     * is often not a screen with content at all: a device signed into the wrong account sits
+     * on "No sign-up codes are open" forever, and that state needs the way out more than the
+     * picker does.
+     */
+    val signOutRequested: Boolean = false,
 )
 
 internal data class DisplayContent(

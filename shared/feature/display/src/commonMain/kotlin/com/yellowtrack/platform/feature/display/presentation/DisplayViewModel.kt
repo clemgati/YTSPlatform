@@ -277,6 +277,47 @@ internal class DisplayViewModel(
         }
     }
 
+    // -- Giving the device back -------------------------------------------------------------
+
+    /**
+     * Asks first, and refuses outright while a code is on the table.
+     *
+     * The button only exists on the screens where nothing is displayed, so this guard is not
+     * what a person meets — it is what makes "the code cannot be taken down without the
+     * password" true of the view model rather than true of the current layout. Signing out
+     * from under a live code would drop the device to a sign-in form, which is the same
+     * outcome the password exists to prevent, reached by a different tap.
+     *
+     * The confirmation is not ceremony either. This is a tablet propped on a table in a
+     * venue, and the studio may well not have their password on them; a stray tap that
+     * demanded it back would take the sign down for the rest of the event.
+     */
+    fun askToSignOut() {
+        if (state.value.showing() != null) return
+
+        state.update { it.copy(signOutRequested = true) }
+    }
+
+    fun cancelSignOut() {
+        state.update { it.copy(signOutRequested = false) }
+    }
+
+    /**
+     * Ends the session.
+     *
+     * Nothing here navigates. The application watches the session and swaps this screen for
+     * the sign-in form when it empties, which is the same path a token expiring takes — one
+     * route to the sign-in screen rather than two that could disagree.
+     */
+    fun confirmSignOut() {
+        if (state.value.showing() != null) return
+
+        viewModelScope.launch {
+            state.update { it.copy(signOutRequested = false) }
+            auth.signOut()
+        }
+    }
+
     // -- Getting back to the list ---------------------------------------------------------
 
     fun askToLeave() {
