@@ -81,6 +81,9 @@ fun DisplayRoute(
         onCloseWalkUp = viewModel::closeWalkUp,
         onTypeWalkUp = viewModel::typeWalkUp,
         onSubmitWalkUp = viewModel::submitWalkUp,
+        onAskToSignOut = viewModel::askToSignOut,
+        onCancelSignOut = viewModel::cancelSignOut,
+        onConfirmSignOut = viewModel::confirmSignOut,
         modifier = modifier,
     )
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,6 +61,9 @@ internal fun DisplayScreen(
     onCloseWalkUp: () -> Unit,
     onTypeWalkUp: (String?, String?, String?, String?) -> Unit,
     onSubmitWalkUp: () -> Unit,
+    onAskToSignOut: () -> Unit,
+    onCancelSignOut: () -> Unit,
+    onConfirmSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Always dark, whatever the tablet is set to.
@@ -87,6 +91,9 @@ internal fun DisplayScreen(
                 onCloseWalkUp = onCloseWalkUp,
                 onTypeWalkUp = onTypeWalkUp,
                 onSubmitWalkUp = onSubmitWalkUp,
+                onAskToSignOut = onAskToSignOut,
+                onCancelSignOut = onCancelSignOut,
+                onConfirmSignOut = onConfirmSignOut,
             )
         }
     }
@@ -106,6 +113,9 @@ private fun DisplayContents(
     onCloseWalkUp: () -> Unit,
     onTypeWalkUp: (String?, String?, String?, String?) -> Unit,
     onSubmitWalkUp: () -> Unit,
+    onAskToSignOut: () -> Unit,
+    onCancelSignOut: () -> Unit,
+    onConfirmSignOut: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         when (val content = uiState.content) {
@@ -121,6 +131,7 @@ private fun DisplayContents(
                         "Open an event's sign-up code in the YellowTrack app, and it will " +
                             "appear here within a few seconds.",
                     onRetry = onRetry,
+                    onSignOut = onAskToSignOut,
                 )
 
             is UiState.Error ->
@@ -128,6 +139,7 @@ private fun DisplayContents(
                     heading = "Cannot reach the server",
                     detail = content.message,
                     onRetry = onRetry,
+                    onSignOut = onAskToSignOut,
                 )
 
             is UiState.Success ->
@@ -143,7 +155,29 @@ private fun DisplayContents(
                         onTypeWalkUp = onTypeWalkUp,
                         onSubmitWalkUp = onSubmitWalkUp,
                     )
-                } ?: ChoosingEvent(content = content.data, onShow = onShow)
+                } ?: ChoosingEvent(
+                    content = content.data,
+                    onShow = onShow,
+                    onSignOut = onAskToSignOut,
+                )
+        }
+
+        if (uiState.signOutRequested) {
+            YTFormDialog(
+                title = "Sign this device out?",
+                confirmLabel = "Sign out",
+                onConfirm = onConfirmSignOut,
+                onDismiss = onCancelSignOut,
+                // The password is very often not in the room. Wearing the accent here would
+                // put the encouraging colour on the one button that ends the sign.
+                isDestructive = true,
+            ) {
+                Text(
+                    "The device will stop showing codes until somebody signs in again with " +
+                        "this studio's email address and password.",
+                    style = YTTheme.typography.bodyMedium,
+                )
+            }
         }
 
         uiState.problem?.let { problem ->
@@ -166,6 +200,7 @@ private fun Guidance(
     heading: String,
     detail: String,
     onRetry: () -> Unit,
+    onSignOut: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize().padding(YTTheme.spacing.extraLarge),
@@ -180,6 +215,12 @@ private fun Guidance(
             textAlign = TextAlign.Center,
         )
         YTButton(text = "Try again", onClick = onRetry)
+
+        // Both of these states are dead ends without it, and the worse one is not the obvious
+        // one. "Cannot reach the server" at least suggests waiting; a device signed into the
+        // wrong account shows "No sign-up codes are open" and will go on showing it for as
+        // long as it is switched on, however patiently anybody waits.
+        YTTextButton(text = "Sign out", onClick = onSignOut)
     }
 }
 
@@ -187,18 +228,30 @@ private fun Guidance(
 private fun ChoosingEvent(
     content: DisplayContent,
     onShow: (String) -> Unit,
+    onSignOut: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize().padding(YTTheme.spacing.large),
         verticalArrangement = Arrangement.spacedBy(YTTheme.spacing.medium),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(YTTheme.spacing.extraSmall)) {
-            Text(
-                content.studioName,
-                style = YTTheme.typography.titleMedium,
-                color = YTTheme.colors.onSurfaceVariant,
-            )
-            Text("Choose an event to display", style = YTTheme.typography.headlineMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(YTTheme.spacing.extraSmall)) {
+                Text(
+                    content.studioName,
+                    style = YTTheme.typography.titleMedium,
+                    color = YTTheme.colors.onSurfaceVariant,
+                )
+                Text("Choose an event to display", style = YTTheme.typography.headlineMedium)
+            }
+
+            // Next to the studio's name, because the name is the question it answers. A
+            // device set up by somebody else shows an account here, and this is the only
+            // thing on the application that can change it.
+            YTTextButton(text = "Sign out", onClick = onSignOut)
         }
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(YTTheme.spacing.small)) {

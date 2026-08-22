@@ -76,6 +76,43 @@ class DisplayRenderTest {
         }
     }
 
+    /**
+     * The question the sign-out button opens.
+     *
+     * Worth looking at rather than merely asserting, because what makes it safe is entirely
+     * visual: the confirm must not wear the accent every other dialog uses to encourage the
+     * press. The password to undo this is usually not in the room.
+     */
+    @Test
+    fun `renders the sign-out question`() {
+        render("display-signing-out", width = 1_600, height = 2_400) {
+            DisplayUiState(
+                content =
+                    UiState.Success(
+                        DisplayContent(
+                            studioName = "Harbourline Photography",
+                            events = listOf(DisplayableEvent("event-1", "Harbour Awards 2026", startsAt = null)),
+                        ),
+                    ),
+                signOutRequested = true,
+            )
+        }
+    }
+
+    /**
+     * And the way out of the dead end.
+     *
+     * A device signed into the wrong account shows this screen for as long as it is switched
+     * on, so the sign-out on it is the only thing that can be done about that — which makes
+     * it worth seeing that it is actually there and reachable.
+     */
+    @Test
+    fun `renders nothing to show with a way out`() {
+        render("display-nothing-open-signed-in", width = 1_600, height = 2_400) {
+            DisplayUiState(content = UiState.Empty, signOutRequested = false)
+        }
+    }
+
     @Test
     fun `renders the code on the table`() {
         render("display-showing", width = 1_600, height = 2_400) {
@@ -357,6 +394,9 @@ class DisplayRenderTest {
                             onCloseWalkUp = {},
                             onTypeWalkUp = { _, _, _, _ -> },
                             onSubmitWalkUp = {},
+                            onAskToSignOut = {},
+                            onCancelSignOut = {},
+                            onConfirmSignOut = {},
                         )
                     }
                 }
